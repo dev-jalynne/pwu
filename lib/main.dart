@@ -195,7 +195,9 @@ class _HomePageState extends State<HomePage> {
               fontStyle: FontStyle.italic,
             ),
           ),
+
           const SizedBox(height: 8),
+
           const Text(
             '여기저기 흩어진 단어들을 주워 모아 보세요.',
             style: TextStyle(color: Colors.grey, fontSize: 14),
@@ -204,6 +206,7 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 28),
 
           _buildSectionTitle('단어 검색'),
+
           const SizedBox(height: 10),
 
           TextField(
@@ -227,7 +230,9 @@ class _HomePageState extends State<HomePage> {
             children: [
               _buildSectionTitle('최근 저장한 단어'),
               TextButton(
-                onPressed: () => setState(() => selectedTab = 1),
+                onPressed: () {
+                  setState(() => selectedTab = 1);
+                },
                 child: const Text('전체 보기'),
               ),
             ],
@@ -268,6 +273,7 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 24),
 
           _buildSectionTitle('나의 기록'),
+
           const SizedBox(height: 10),
 
           FutureBuilder<List<_WordView>>(
@@ -306,7 +312,9 @@ class _HomePageState extends State<HomePage> {
             '나의 단어장',
             style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
           ),
+
           const SizedBox(height: 8),
+
           const Text(
             '저장한 단어를 모아보고 다시 살펴보세요.',
             style: TextStyle(color: Colors.grey, fontSize: 14),
@@ -388,7 +396,9 @@ class _HomePageState extends State<HomePage> {
             '나의 어휘 결산',
             style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
           ),
+
           const SizedBox(height: 8),
+
           const Text(
             '내가 모은 단어들을 살펴보세요.',
             style: TextStyle(color: Colors.grey, fontSize: 14),
@@ -419,6 +429,7 @@ class _HomePageState extends State<HomePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _buildSectionTitle('전체 기록'),
+
                   const SizedBox(height: 10),
 
                   _buildOutlineBox(
@@ -441,6 +452,7 @@ class _HomePageState extends State<HomePage> {
                   const SizedBox(height: 20),
 
                   _buildSectionTitle('언어별 단어'),
+
                   const SizedBox(height: 10),
 
                   _buildOutlineBox(
@@ -471,6 +483,7 @@ class _HomePageState extends State<HomePage> {
                   const SizedBox(height: 20),
 
                   _buildSectionTitle('나의 어휘 취향'),
+
                   const SizedBox(height: 10),
 
                   _buildOutlineBox(
@@ -576,16 +589,19 @@ class _AddWordPageState extends State<AddWordPage> {
   static const Set<String> sourceRequiredMediums = {'책', '영화·드라마', '음악'};
 
   String language = 'ko';
+  String languageDetectionMessage = '';
+
+  bool isLanguageManuallySelected = false;
+
   String? selectedMedium;
   String? mediumError;
+
   bool isSaving = false;
 
-  // 책, 영화·드라마, 음악은 출처 필수
   bool get isSourceRequired {
     return sourceRequiredMediums.contains(selectedMedium);
   }
 
-  // 대화는 출처 입력란을 표시하지 않음
   bool get shouldShowSource {
     return selectedMedium != null && selectedMedium != '대화';
   }
@@ -593,15 +609,150 @@ class _AddWordPageState extends State<AddWordPage> {
   @override
   void initState() {
     super.initState();
+
     termController = TextEditingController(text: widget.initialTerm);
+
+    _detectAndSetLanguage();
+
+    termController.addListener(_handleTermChanged);
   }
 
   @override
   void dispose() {
+    termController.removeListener(_handleTermChanged);
     termController.dispose();
     sourceController.dispose();
     noteController.dispose();
     super.dispose();
+  }
+
+  // 단어 입력이 변경되면 자동 언어 감지
+  void _handleTermChanged() {
+    if (isLanguageManuallySelected) return;
+
+    setState(() {
+      _detectAndSetLanguage();
+    });
+  }
+
+  // 감지 결과를 화면에 반영
+  void _detectAndSetLanguage() {
+    final detectedLanguage = _detectLanguage(termController.text);
+
+    if (detectedLanguage == null) {
+      languageDetectionMessage = termController.text.trim().isEmpty
+          ? '단어를 입력하면 언어를 자동으로 감지해요.'
+          : '언어를 판별하기 어려워요. 직접 선택해 주세요.';
+      return;
+    }
+
+    language = detectedLanguage;
+
+    languageDetectionMessage =
+        '자동으로 ${_languageName(detectedLanguage)}를 감지했어요.';
+  }
+
+  // 문자 체계를 기반으로 언어 판별
+  String? _detectLanguage(String text) {
+    int hangulCount = 0;
+    int japaneseKanaCount = 0;
+    int latinCount = 0;
+
+    int frenchMarkCount = 0;
+    int germanMarkCount = 0;
+
+    const frenchMarks = 'éèêëàâçùûôîïœæÿ';
+    const germanMarks = 'äöüß';
+
+    for (final rune in text.toLowerCase().runes) {
+      // 한글 완성형 및 자모
+      if ((rune >= 0xAC00 && rune <= 0xD7A3) ||
+          (rune >= 0x1100 && rune <= 0x11FF) ||
+          (rune >= 0x3130 && rune <= 0x318F)) {
+        hangulCount++;
+        continue;
+      }
+
+      // 일본어 히라가나 및 가타카나
+      if ((rune >= 0x3040 && rune <= 0x30FF) ||
+          (rune >= 0x31F0 && rune <= 0x31FF) ||
+          (rune >= 0xFF66 && rune <= 0xFF9D)) {
+        japaneseKanaCount++;
+        continue;
+      }
+
+      // 라틴 문자
+      final isLatin =
+          (rune >= 0x41 && rune <= 0x5A) ||
+          (rune >= 0x61 && rune <= 0x7A) ||
+          (rune >= 0x00C0 && rune <= 0x024F) ||
+          (rune >= 0x1E00 && rune <= 0x1EFF);
+
+      if (isLatin) {
+        latinCount++;
+
+        final character = String.fromCharCode(rune);
+
+        if (frenchMarks.contains(character)) {
+          frenchMarkCount++;
+        }
+
+        if (germanMarks.contains(character)) {
+          germanMarkCount++;
+        }
+      }
+    }
+
+    final counts = [hangulCount, japaneseKanaCount, latinCount];
+
+    final maxCount = counts.reduce((a, b) => a > b ? a : b);
+
+    if (maxCount == 0) {
+      return null;
+    }
+
+    final maxCountOccurrences = counts
+        .where((count) => count == maxCount)
+        .length;
+
+    if (maxCountOccurrences > 1) {
+      return null;
+    }
+
+    if (hangulCount == maxCount) {
+      return 'ko';
+    }
+
+    if (japaneseKanaCount == maxCount) {
+      return 'ja';
+    }
+
+    if (germanMarkCount > frenchMarkCount) {
+      return 'de';
+    }
+
+    if (frenchMarkCount > germanMarkCount) {
+      return 'fr';
+    }
+
+    return 'en';
+  }
+
+  String _languageName(String code) {
+    switch (code) {
+      case 'ko':
+        return '한국어';
+      case 'en':
+        return '영어';
+      case 'ja':
+        return '일본어';
+      case 'fr':
+        return '프랑스어';
+      case 'de':
+        return '독일어';
+      default:
+        return code;
+    }
   }
 
   Future<void> _save() async {
@@ -664,6 +815,7 @@ class _AddWordPageState extends State<AddWordPage> {
             const SizedBox(height: 24),
 
             _fieldLabel('단어'),
+
             TextFormField(
               controller: termController,
               decoration: const InputDecoration(
@@ -681,7 +833,9 @@ class _AddWordPageState extends State<AddWordPage> {
             const SizedBox(height: 20),
 
             _fieldLabel('언어'),
+
             DropdownButtonFormField<String>(
+              key: ValueKey(language),
               initialValue: language,
               decoration: const InputDecoration(border: OutlineInputBorder()),
               items: const [
@@ -692,14 +846,27 @@ class _AddWordPageState extends State<AddWordPage> {
                 DropdownMenuItem(value: 'de', child: Text('독일어')),
               ],
               onChanged: (value) {
-                if (value != null) {
-                  setState(() => language = value);
-                }
+                if (value == null) return;
+
+                setState(() {
+                  language = value;
+                  isLanguageManuallySelected = true;
+                  languageDetectionMessage = '직접 선택한 언어예요.';
+                });
               },
             ),
 
+            const SizedBox(height: 8),
+
+            Text(
+              languageDetectionMessage,
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+
             const SizedBox(height: 32),
+
             const Divider(),
+
             const SizedBox(height: 16),
 
             const Text(
@@ -739,6 +906,7 @@ class _AddWordPageState extends State<AddWordPage> {
 
             if (mediumError != null) ...[
               const SizedBox(height: 8),
+
               Text(
                 mediumError!,
                 style: TextStyle(
@@ -748,7 +916,6 @@ class _AddWordPageState extends State<AddWordPage> {
               ),
             ],
 
-            // 선택한 매체에 따라 출처 입력란 표시 여부와 필수 여부 결정
             if (shouldShowSource) ...[
               const SizedBox(height: 20),
 
@@ -767,6 +934,7 @@ class _AddWordPageState extends State<AddWordPage> {
                       (value == null || value.trim().isEmpty)) {
                     return '출처를 입력해 주세요.';
                   }
+
                   return null;
                 },
               ),
@@ -775,6 +943,7 @@ class _AddWordPageState extends State<AddWordPage> {
             const SizedBox(height: 20),
 
             _fieldLabel('나만의 메모'),
+
             TextFormField(
               controller: noteController,
               maxLines: 3,
@@ -855,6 +1024,7 @@ class _WordCard extends StatelessWidget {
                   ),
                 ),
               ),
+
               Text(
                 _languageName(word.language),
                 style: const TextStyle(fontSize: 11, color: Colors.grey),
