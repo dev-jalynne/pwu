@@ -114,7 +114,6 @@ class DiscoveryEntry {
   final int wordId;
   final String? medium;
   final String? sourceTitle;
-  final String? discoveredSentence;
   final String? note;
   final DateTime discoveredAt;
 
@@ -123,7 +122,6 @@ class DiscoveryEntry {
     required this.wordId,
     this.medium,
     this.sourceTitle,
-    this.discoveredSentence,
     this.note,
     required this.discoveredAt,
   });
@@ -134,7 +132,6 @@ class DiscoveryEntry {
       wordId: map['word_id'] as int,
       medium: map['medium'] as String?,
       sourceTitle: map['source_title'] as String?,
-      discoveredSentence: map['discovered_sentence'] as String?,
       note: map['note'] as String?,
       discoveredAt: DateTime.parse(map['discovered_at'] as String),
     );
@@ -165,10 +162,13 @@ class AppDatabase {
 
     return openDatabase(
       path,
-      version: 1,
+      version: 2,
+
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
+
+      // 새 데이터베이스 생성
       onCreate: (db, version) async {
         // 1. 단어
         await db.execute('''
@@ -231,13 +231,13 @@ class AppDatabase {
         ''');
 
         // 5. 사용자의 발견 기록
+        // 출처와 매체는 기존 데이터 호환을 위해 nullable로 유지한다.
         await db.execute('''
           CREATE TABLE discoveries (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             word_id INTEGER NOT NULL,
             medium TEXT,
             source_title TEXT,
-            discovered_sentence TEXT,
             note TEXT,
             discovered_at TEXT NOT NULL,
             FOREIGN KEY (word_id)
@@ -245,6 +245,54 @@ class AppDatabase {
               ON DELETE CASCADE
           )
         ''');
+      },
+
+      // 기존 데이터베이스 업그레이드
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          // 기존 발견 기록을 보존하면서 새 테이블 생성
+          await db.execute('''
+            CREATE TABLE discoveries_new (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              word_id INTEGER NOT NULL,
+              medium TEXT,
+              source_title TEXT,
+              note TEXT,
+              discovered_at TEXT NOT NULL,
+              FOREIGN KEY (word_id)
+                REFERENCES words(id)
+                ON DELETE CASCADE
+            )
+          ''');
+
+          // 기존 데이터 복사
+          await db.execute('''
+            INSERT INTO discoveries_new (
+              id,
+              word_id,
+              medium,
+              source_title,
+              note,
+              discovered_at
+            )
+            SELECT
+              id,
+              word_id,
+              medium,
+              source_title,
+              note,
+              discovered_at
+            FROM discoveries
+          ''');
+
+          // 이전 테이블 교체
+          await db.execute('DROP TABLE discoveries');
+
+          await db.execute('''
+            ALTER TABLE discoveries_new
+            RENAME TO discoveries
+          ''');
+        }
       },
     );
   }
@@ -271,21 +319,35 @@ class AppDatabase {
     List<String> synonyms = const [],
 
     // 사용자 발견 정보
-    String? medium,
+    required String medium,
     String? sourceTitle,
-    String? discoveredSentence,
     String? note,
   }) async {
     final db = await database;
 
     final normalizedTerm = term.trim();
+    final normalizedLanguage = language.trim();
+    final normalizedMedium = medium.trim();
+    final normalizedSourceTitle = sourceTitle?.trim();
 
     if (normalizedTerm.isEmpty) {
       throw ArgumentError('단어를 입력해 주세요.');
     }
 
-    if (language.trim().isEmpty) {
+    if (normalizedLanguage.isEmpty) {
       throw ArgumentError('언어 정보가 필요합니다.');
+    }
+
+    if (normalizedMedium.isEmpty) {
+      throw ArgumentError('발견 매체를 선택해 주세요.');
+    }
+
+    // 출처가 필수인 매체
+    const sourceRequiredMediums = {'책', '영화·드라마', '음악'};
+
+    if (sourceRequiredMediums.contains(normalizedMedium) &&
+        (normalizedSourceTitle == null || normalizedSourceTitle.isEmpty)) {
+      throw ArgumentError('출처를 입력해 주세요.');
     }
 
     final now = DateTime.now().toIso8601String();
@@ -296,7 +358,7 @@ class AppDatabase {
         'words',
         columns: ['id'],
         where: 'lower(trim(term)) = lower(trim(?)) AND language = ?',
-        whereArgs: [normalizedTerm, language],
+        whereArgs: [normalizedTerm, normalizedLanguage],
         limit: 1,
       );
 
@@ -304,6 +366,7 @@ class AppDatabase {
 
       if (existing.isNotEmpty) {
         wordId = existing.first['id'] as int;
+
         await txn.update(
           'words',
           {'updated_at': now},
@@ -313,7 +376,7 @@ class AppDatabase {
       } else {
         wordId = await txn.insert('words', {
           'term': normalizedTerm,
-          'language': language,
+          'language': normalizedLanguage,
           'created_at': now,
           'updated_at': now,
         });
@@ -394,24 +457,18 @@ class AppDatabase {
         }
       }
 
-      // 발견 정보가 하나라도 있을 때만 기록
-      final hasDiscovery = [
-        medium,
-        sourceTitle,
-        discoveredSentence,
-        note,
-      ].any((value) => value != null && value.trim().isNotEmpty);
-
-      if (hasDiscovery) {
-        await txn.insert('discoveries', {
-          'word_id': wordId,
-          'medium': medium,
-          'source_title': sourceTitle,
-          'discovered_sentence': discoveredSentence,
-          'note': note,
-          'discovered_at': now,
-        });
-      }
+      // 사용자 발견 기록 저장
+      // 선택적 출처가 비어 있으면 null로 저장한다.
+      await txn.insert('discoveries', {
+        'word_id': wordId,
+        'medium': normalizedMedium,
+        'source_title':
+            normalizedSourceTitle == null || normalizedSourceTitle.isEmpty
+            ? null
+            : normalizedSourceTitle,
+        'note': (note == null || note.trim().isEmpty) ? null : note.trim(),
+        'discovered_at': now,
+      });
 
       return wordId;
     });

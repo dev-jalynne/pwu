@@ -559,14 +559,36 @@ class _AddWordPageState extends State<AddWordPage> {
   final _formKey = GlobalKey<FormState>();
 
   late final TextEditingController termController;
-
-  final mediumController = TextEditingController();
   final sourceController = TextEditingController();
-  final sentenceController = TextEditingController();
   final noteController = TextEditingController();
 
+  static const List<String> mediums = [
+    '책',
+    '영화·드라마',
+    '음악',
+    '웹사이트·블로그',
+    'SNS',
+    '뉴스·기사',
+    '대화',
+    '기타',
+  ];
+
+  static const Set<String> sourceRequiredMediums = {'책', '영화·드라마', '음악'};
+
   String language = 'ko';
+  String? selectedMedium;
+  String? mediumError;
   bool isSaving = false;
+
+  // 책, 영화·드라마, 음악은 출처 필수
+  bool get isSourceRequired {
+    return sourceRequiredMediums.contains(selectedMedium);
+  }
+
+  // 대화는 출처 입력란을 표시하지 않음
+  bool get shouldShowSource {
+    return selectedMedium != null && selectedMedium != '대화';
+  }
 
   @override
   void initState() {
@@ -577,15 +599,19 @@ class _AddWordPageState extends State<AddWordPage> {
   @override
   void dispose() {
     termController.dispose();
-    mediumController.dispose();
     sourceController.dispose();
-    sentenceController.dispose();
     noteController.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      mediumError = selectedMedium == null ? '발견 매체를 선택해 주세요.' : null;
+    });
+
+    if (!_formKey.currentState!.validate() || selectedMedium == null) {
+      return;
+    }
 
     setState(() => isSaving = true);
 
@@ -593,9 +619,8 @@ class _AddWordPageState extends State<AddWordPage> {
       await AppDatabase.instance.saveWord(
         term: termController.text.trim(),
         language: language,
-        medium: _nullableValue(mediumController.text),
-        sourceTitle: _nullableValue(sourceController.text),
-        discoveredSentence: _nullableValue(sentenceController.text),
+        medium: selectedMedium!,
+        sourceTitle: shouldShowSource ? sourceController.text.trim() : '',
         note: _nullableValue(noteController.text),
       );
 
@@ -674,9 +699,7 @@ class _AddWordPageState extends State<AddWordPage> {
             ),
 
             const SizedBox(height: 32),
-
             const Divider(),
-
             const SizedBox(height: 16),
 
             const Text(
@@ -687,44 +710,67 @@ class _AddWordPageState extends State<AddWordPage> {
             const SizedBox(height: 8),
 
             const Text(
-              '어디서 이 단어를 만났는지 기록해 보세요. '
-              '모든 항목은 선택사항이에요.',
+              '이 단어를 어디서 만났는지 기록해 보세요.',
               style: TextStyle(color: Colors.grey, height: 1.5),
             ),
 
             const SizedBox(height: 20),
 
-            _fieldLabel('발견 매체'),
-            TextFormField(
-              controller: mediumController,
-              decoration: const InputDecoration(
-                hintText: '예: 책, 영화, 유튜브, 일상 대화',
-                border: OutlineInputBorder(),
-              ),
+            _fieldLabel('발견 매체 *'),
+
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: mediums.map((medium) {
+                final isSelected = selectedMedium == medium;
+
+                return ChoiceChip(
+                  label: Text(medium),
+                  selected: isSelected,
+                  onSelected: (selected) {
+                    setState(() {
+                      selectedMedium = selected ? medium : null;
+                      mediumError = null;
+                    });
+                  },
+                );
+              }).toList(),
             ),
 
-            const SizedBox(height: 20),
-
-            _fieldLabel('출처'),
-            TextFormField(
-              controller: sourceController,
-              decoration: const InputDecoration(
-                hintText: '예: 책 제목, 영화 제목, 채널명',
-                border: OutlineInputBorder(),
+            if (mediumError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                mediumError!,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                  fontSize: 12,
+                ),
               ),
-            ),
+            ],
 
-            const SizedBox(height: 20),
+            // 선택한 매체에 따라 출처 입력란 표시 여부와 필수 여부 결정
+            if (shouldShowSource) ...[
+              const SizedBox(height: 20),
 
-            _fieldLabel('발견한 문장'),
-            TextFormField(
-              controller: sentenceController,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                hintText: '단어를 발견한 문장을 기록해 보세요.',
-                border: OutlineInputBorder(),
+              _fieldLabel(isSourceRequired ? '출처 *' : '출처 (선택)'),
+
+              TextFormField(
+                controller: sourceController,
+                decoration: InputDecoration(
+                  hintText: isSourceRequired
+                      ? '책 또는 작품 제목을 입력해 주세요'
+                      : '출처를 기록하고 싶다면 입력해 주세요',
+                  border: const OutlineInputBorder(),
+                ),
+                validator: (value) {
+                  if (isSourceRequired &&
+                      (value == null || value.trim().isEmpty)) {
+                    return '출처를 입력해 주세요.';
+                  }
+                  return null;
+                },
               ),
-            ),
+            ],
 
             const SizedBox(height: 20),
 
