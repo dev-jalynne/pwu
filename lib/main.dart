@@ -1,15 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'data/app_database.dart';
+
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const PwuApp());
 }
-
-const Color cream = Color(0xFFFFF7D6);
-const Color paper = Color(0xFFFFFBEA);
-const Color brown = Color(0xFF542A18);
-const Color mutedBrown = Color(0xFF9A765B);
-const Color olive = Color(0xFF858044);
-const Color line = Color(0xFFE8D8B5);
 
 class PwuApp extends StatelessWidget {
   const PwuApp({super.key});
@@ -18,52 +14,31 @@ class PwuApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'pwu — Pick Words Up',
+      title: 'pwu - Pick Words Up',
       theme: ThemeData(
         useMaterial3: true,
-        scaffoldBackgroundColor: cream,
-        colorScheme: ColorScheme.fromSeed(seedColor: brown, surface: cream),
-        fontFamily: 'Georgia',
+        scaffoldBackgroundColor: Colors.white,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: Colors.blueGrey,
+          surface: Colors.white,
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Colors.white,
+          foregroundColor: Colors.black,
+          elevation: 0,
+        ),
       ),
       home: const HomePage(),
     );
   }
 }
 
-class Word {
-  final String word;
+class _WordView {
+  final WordEntry word;
   final String meaning;
-  final String language;
-  final String date;
 
-  const Word({
-    required this.word,
-    required this.meaning,
-    required this.language,
-    required this.date,
-  });
+  const _WordView({required this.word, required this.meaning});
 }
-
-const List<Word> sampleWords = [
-  Word(
-    word: 'sonder',
-    meaning: '타인의 삶도 나만큼 복잡하고 풍부하다는 깨달음',
-    language: 'ENGLISH',
-    date: 'NOV 24, 2026',
-  ),
-  Word(
-    word: '윤슬',
-    meaning: '햇빛이나 달빛에 비치어 반짝이는 잔물결',
-    language: 'KOREAN',
-    date: 'NOV 23, 2026',
-  ),
-  Word(
-    word: 'komorebi',
-    meaning: '나뭇잎 사이로 비치는 햇살',
-    language: 'JAPANESE',
-    date: 'NOV 21, 2026',
-  ),
-];
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -74,7 +49,16 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int selectedTab = 0;
+
   final TextEditingController searchController = TextEditingController();
+
+  late Future<List<_WordView>> wordsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    wordsFuture = _loadWords();
+  }
 
   @override
   void dispose() {
@@ -82,391 +66,71 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
+  Future<List<_WordView>> _loadWords() async {
+    final words = await AppDatabase.instance.getWords();
+    final result = <_WordView>[];
+
+    for (final word in words) {
+      String meaning = '사전 정보를 연결하면 뜻이 여기에 표시돼요.';
+
+      final dictionaries = await AppDatabase.instance.getDictionaryEntries(
+        word.id,
+      );
+
+      if (dictionaries.isNotEmpty) {
+        final definitions = await AppDatabase.instance.getDefinitions(
+          dictionaries.first.id,
+        );
+
+        if (definitions.isNotEmpty) {
+          meaning = definitions.first.definition;
+        }
+      }
+
+      result.add(_WordView(word: word, meaning: meaning));
+    }
+
+    return result;
+  }
+
+  void _refreshWords() {
+    setState(() {
+      wordsFuture = _loadWords();
+    });
+  }
+
+  Future<void> _openAddWord(String initialTerm) async {
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => AddWordPage(initialTerm: initialTerm)),
+    );
+
+    if (saved == true) {
+      searchController.clear();
+      _refreshWords();
+    }
+  }
+
   void _search() {
     final query = searchController.text.trim();
+
     if (query.isEmpty) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('"$query" 검색 기능은 다음 단계에서 연결할게요.'),
-        backgroundColor: brown,
-      ),
-    );
+    _openAddWord(query);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        bottom: false,
         child: IndexedStack(
           index: selectedTab,
           children: [_buildHome(), _buildLibrary(), _buildInsights()],
         ),
       ),
-      bottomNavigationBar: _buildNavigation(),
-    );
-  }
-
-  Widget _buildHome() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildHeader(),
-          const SizedBox(height: 46),
-
-          // Main editorial title
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Words worth',
-                      style: TextStyle(
-                        color: brown,
-                        fontSize: 39,
-                        height: 1.0,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -2.2,
-                      ),
-                    ),
-                    const Text(
-                      'keeping.',
-                      style: TextStyle(
-                        color: brown,
-                        fontSize: 47,
-                        height: 1.05,
-                        fontWeight: FontWeight.w900,
-                        fontStyle: FontStyle.italic,
-                        letterSpacing: -2.8,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Padding(
-                padding: EdgeInsets.only(bottom: 7, right: 5),
-                child: PixelFlower(color: olive, size: 42),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 18),
-          const Text(
-            '일상에서 발견한 단어들을 모아보세요.',
-            style: TextStyle(
-              fontFamily: 'Arial',
-              fontSize: 13,
-              color: mutedBrown,
-              letterSpacing: -0.3,
-            ),
-          ),
-
-          const SizedBox(height: 30),
-          Row(
-            children: [
-              Container(width: 27, height: 1, color: olive),
-              const SizedBox(width: 10),
-              const Text(
-                'A LITTLE COLLECTION OF WORDS',
-                style: TextStyle(
-                  color: olive,
-                  fontSize: 9,
-                  letterSpacing: 1.5,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 34),
-          _buildSearchBox(),
-
-          const SizedBox(height: 42),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Recently collected',
-                style: TextStyle(
-                  color: brown,
-                  fontSize: 21,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: -0.8,
-                ),
-              ),
-              TextButton(
-                onPressed: () => setState(() => selectedTab = 1),
-                child: const Text(
-                  'VIEW ALL  ↗',
-                  style: TextStyle(
-                    color: olive,
-                    fontSize: 9,
-                    letterSpacing: 1,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 10),
-          ...sampleWords
-              .take(2)
-              .map(
-                (word) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: WordCard(word: word),
-                ),
-              ),
-
-          const SizedBox(height: 16),
-          _buildBottomNote(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        const Text(
-          'pwu.',
-          style: TextStyle(
-            color: brown,
-            fontSize: 31,
-            fontWeight: FontWeight.w900,
-            letterSpacing: -2,
-          ),
-        ),
-        const Spacer(),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: const [
-            Text(
-              'PICK WORDS UP',
-              style: TextStyle(
-                color: brown,
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1.7,
-              ),
-            ),
-            SizedBox(height: 4),
-            Text(
-              'YOUR WORD ARCHIVE',
-              style: TextStyle(
-                color: mutedBrown,
-                fontSize: 8,
-                letterSpacing: 1.3,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSearchBox() {
-    return Container(
-      height: 58,
-      padding: const EdgeInsets.symmetric(horizontal: 15),
-      decoration: BoxDecoration(
-        color: paper,
-        border: Border.all(color: line),
-        borderRadius: BorderRadius.circular(5),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.search, color: mutedBrown, size: 21),
-          const SizedBox(width: 12),
-          Expanded(
-            child: TextField(
-              controller: searchController,
-              onSubmitted: (_) => _search(),
-              style: const TextStyle(
-                color: brown,
-                fontFamily: 'Arial',
-                fontSize: 14,
-              ),
-              decoration: const InputDecoration(
-                border: InputBorder.none,
-                hintText: '어떤 단어를 발견했나요?',
-                hintStyle: TextStyle(color: mutedBrown, fontSize: 13),
-              ),
-            ),
-          ),
-          IconButton(
-            onPressed: _search,
-            icon: const Icon(Icons.north_east, color: brown, size: 19),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBottomNote() {
-    return Container(
-      padding: const EdgeInsets.only(top: 20),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: line)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: const [
-          Text(
-            'KEEP THE WORDS THAT FIND YOU.',
-            style: TextStyle(
-              color: olive,
-              fontSize: 8,
-              letterSpacing: 1.2,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          PixelFlower(color: olive, size: 20),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLibrary() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildHeader(),
-          const SizedBox(height: 48),
-          const Text(
-            'Your little\nword library.',
-            style: TextStyle(
-              color: brown,
-              fontSize: 38,
-              height: 1.05,
-              fontWeight: FontWeight.w900,
-              fontStyle: FontStyle.italic,
-            ),
-          ),
-          const SizedBox(height: 14),
-          const Text(
-            '차곡차곡 모아온 단어들을 다시 만나보세요.',
-            style: TextStyle(
-              color: mutedBrown,
-              fontFamily: 'Arial',
-              fontSize: 13,
-            ),
-          ),
-          const SizedBox(height: 32),
-          ...sampleWords.map(
-            (word) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: WordCard(word: word),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInsights() {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildHeader(),
-          const SizedBox(height: 48),
-          const Text(
-            'A world of\nwords.',
-            style: TextStyle(
-              color: brown,
-              fontSize: 42,
-              height: 1.0,
-              fontWeight: FontWeight.w900,
-              fontStyle: FontStyle.italic,
-            ),
-          ),
-          const SizedBox(height: 14),
-          const Text(
-            '내가 모은 단어들을 천천히 들여다보는 곳.',
-            style: TextStyle(
-              color: mutedBrown,
-              fontFamily: 'Arial',
-              fontSize: 13,
-            ),
-          ),
-          const SizedBox(height: 38),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: paper,
-              border: Border.all(color: line),
-              borderRadius: BorderRadius.circular(5),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: const [
-                Text(
-                  'YOUR COLLECTION',
-                  style: TextStyle(
-                    color: olive,
-                    fontSize: 9,
-                    letterSpacing: 1.5,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                SizedBox(height: 15),
-                Text(
-                  '03',
-                  style: TextStyle(
-                    color: brown,
-                    fontSize: 54,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  'WORDS COLLECTED',
-                  style: TextStyle(
-                    color: mutedBrown,
-                    fontSize: 9,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-          const Text(
-            '조금 더 많은 단어가 쌓이면 나만의 어휘 취향을 분석해볼게요.',
-            style: TextStyle(
-              color: mutedBrown,
-              fontFamily: 'Arial',
-              fontSize: 12,
-              height: 1.6,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNavigation() {
-    return Container(
-      decoration: const BoxDecoration(
-        color: paper,
-        border: Border(top: BorderSide(color: line)),
-      ),
-      child: NavigationBar(
-        height: 72,
-        backgroundColor: paper,
-        indicatorColor: const Color(0xFFEBD9B8),
+      bottomNavigationBar: NavigationBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
         selectedIndex: selectedTab,
         onDestinationSelected: (index) {
           setState(() => selectedTab = index);
@@ -475,173 +139,709 @@ class _HomePageState extends State<HomePage> {
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
-            label: 'HOME',
+            label: '홈',
           ),
           NavigationDestination(
             icon: Icon(Icons.menu_book_outlined),
             selectedIcon: Icon(Icons.menu_book),
-            label: 'LIBRARY',
+            label: '단어장',
           ),
           NavigationDestination(
-            icon: Icon(Icons.auto_graph_outlined),
-            selectedIcon: Icon(Icons.auto_graph),
-            label: 'INSIGHTS',
+            icon: Icon(Icons.bar_chart_outlined),
+            selectedIcon: Icon(Icons.bar_chart),
+            label: '결산',
           ),
         ],
       ),
     );
   }
+
+  Widget _buildHeader() {
+    return const Padding(
+      padding: EdgeInsets.only(bottom: 24),
+      child: Row(
+        children: [
+          Text(
+            'pwu',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+              color: Colors.black,
+            ),
+          ),
+          Spacer(),
+          Text(
+            'PICK WORDS UP',
+            style: TextStyle(fontSize: 11, color: Colors.grey),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHome() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildHeader(),
+
+          const Text(
+            'your wor(l)d archive.',
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.bold,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '여기저기 흩어진 단어들을 주워 모아 보세요.',
+            style: TextStyle(color: Colors.grey, fontSize: 14),
+          ),
+
+          const SizedBox(height: 28),
+
+          _buildSectionTitle('단어 검색'),
+          const SizedBox(height: 10),
+
+          TextField(
+            controller: searchController,
+            onSubmitted: (_) => _search(),
+            decoration: InputDecoration(
+              hintText: '어떤 단어를 발견했나요?',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: IconButton(
+                onPressed: _search,
+                icon: const Icon(Icons.arrow_forward),
+              ),
+              border: const OutlineInputBorder(),
+            ),
+          ),
+
+          const SizedBox(height: 32),
+
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _buildSectionTitle('최근 저장한 단어'),
+              TextButton(
+                onPressed: () => setState(() => selectedTab = 1),
+                child: const Text('전체 보기'),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 8),
+
+          FutureBuilder<List<_WordView>>(
+            future: wordsFuture,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              if (snapshot.hasError) {
+                return const Text('단어를 불러오지 못했어요.');
+              }
+
+              final words = snapshot.data ?? [];
+
+              if (words.isEmpty) {
+                return _buildEmptyMessage(
+                  '아직 저장한 단어가 없어요.\n마음에 드는 단어를 검색해 보세요.',
+                );
+              }
+
+              return Column(
+                children: words.take(2).map((item) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _WordCard(item: item),
+                  );
+                }).toList(),
+              );
+            },
+          ),
+
+          const SizedBox(height: 24),
+
+          _buildSectionTitle('나의 기록'),
+          const SizedBox(height: 10),
+
+          FutureBuilder<List<_WordView>>(
+            future: wordsFuture,
+            builder: (context, snapshot) {
+              final count = snapshot.data?.length ?? 0;
+
+              return _buildOutlineBox(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('지금까지 모은 단어'),
+                    Text(
+                      '$count개',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLibrary() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildHeader(),
+
+          const Text(
+            '나의 단어장',
+            style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '저장한 단어를 모아보고 다시 살펴보세요.',
+            style: TextStyle(color: Colors.grey, fontSize: 14),
+          ),
+
+          const SizedBox(height: 24),
+
+          FutureBuilder<List<_WordView>>(
+            future: wordsFuture,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              if (snapshot.hasError) {
+                return const Text('단어를 불러오지 못했어요.');
+              }
+
+              final words = snapshot.data ?? [];
+
+              if (words.isEmpty) {
+                return _buildEmptyMessage('저장된 단어가 아직 없어요.');
+              }
+
+              final languageCounts = <String, int>{};
+
+              for (final item in words) {
+                languageCounts[item.word.language] =
+                    (languageCounts[item.word.language] ?? 0) + 1;
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [const Text('전체 단어'), Text('${words.length}개')],
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  Wrap(
+                    spacing: 8,
+                    children: languageCounts.entries.map((entry) {
+                      return Chip(
+                        label: Text(
+                          '${_languageName(entry.key)} ${entry.value}',
+                        ),
+                      );
+                    }).toList(),
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  ...words.map((item) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _WordCard(item: item),
+                    );
+                  }),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInsights() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildHeader(),
+
+          const Text(
+            '나의 어휘 결산',
+            style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '내가 모은 단어들을 살펴보세요.',
+            style: TextStyle(color: Colors.grey, fontSize: 14),
+          ),
+
+          const SizedBox(height: 28),
+
+          FutureBuilder<List<_WordView>>(
+            future: wordsFuture,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              if (snapshot.hasError) {
+                return const Text('통계를 불러오지 못했어요.');
+              }
+
+              final words = snapshot.data ?? [];
+              final counts = <String, int>{};
+
+              for (final item in words) {
+                counts[item.word.language] =
+                    (counts[item.word.language] ?? 0) + 1;
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildSectionTitle('전체 기록'),
+                  const SizedBox(height: 10),
+
+                  _buildOutlineBox(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('저장한 단어'),
+                        const SizedBox(height: 8),
+                        Text(
+                          '${words.length}개',
+                          style: const TextStyle(
+                            fontSize: 32,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  _buildSectionTitle('언어별 단어'),
+                  const SizedBox(height: 10),
+
+                  _buildOutlineBox(
+                    child: counts.isEmpty
+                        ? const Text(
+                            '아직 분석할 단어가 없어요.',
+                            style: TextStyle(color: Colors.grey),
+                          )
+                        : Column(
+                            children: counts.entries.map((entry) {
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(_languageName(entry.key)),
+                                    Text('${entry.value}개'),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  _buildSectionTitle('나의 어휘 취향'),
+                  const SizedBox(height: 10),
+
+                  _buildOutlineBox(
+                    child: const Text(
+                      '단어가 더 많이 쌓이면 어휘 취향과 주제를 분석해 보여줄게요.',
+                      style: TextStyle(color: Colors.grey, height: 1.5),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionTitle(String title) {
+    return Text(
+      title,
+      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+    );
+  }
+
+  Widget _buildOutlineBox({required Widget child}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: Colors.grey.shade300),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _buildEmptyMessage(String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        border: Border.all(color: Colors.grey.shade300),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        message,
+        textAlign: TextAlign.center,
+        style: const TextStyle(color: Colors.grey, height: 1.6),
+      ),
+    );
+  }
+
+  String _languageName(String code) {
+    switch (code) {
+      case 'ko':
+        return '한국어';
+      case 'en':
+        return '영어';
+      case 'ja':
+        return '일본어';
+      case 'fr':
+        return '프랑스어';
+      case 'de':
+        return '독일어';
+      default:
+        return code;
+    }
+  }
 }
 
-class WordCard extends StatelessWidget {
-  final Word word;
+// ─────────────────────────────────────────────
+// 단어 저장 화면
+// ─────────────────────────────────────────────
 
-  const WordCard({super.key, required this.word});
+class AddWordPage extends StatefulWidget {
+  final String initialTerm;
+
+  const AddWordPage({super.key, required this.initialTerm});
+
+  @override
+  State<AddWordPage> createState() => _AddWordPageState();
+}
+
+class _AddWordPageState extends State<AddWordPage> {
+  final _formKey = GlobalKey<FormState>();
+
+  late final TextEditingController termController;
+
+  final mediumController = TextEditingController();
+  final sourceController = TextEditingController();
+  final sentenceController = TextEditingController();
+  final noteController = TextEditingController();
+
+  String language = 'ko';
+  bool isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    termController = TextEditingController(text: widget.initialTerm);
+  }
+
+  @override
+  void dispose() {
+    termController.dispose();
+    mediumController.dispose();
+    sourceController.dispose();
+    sentenceController.dispose();
+    noteController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => isSaving = true);
+
+    try {
+      await AppDatabase.instance.saveWord(
+        term: termController.text.trim(),
+        language: language,
+        medium: _nullableValue(mediumController.text),
+        sourceTitle: _nullableValue(sourceController.text),
+        discoveredSentence: _nullableValue(sentenceController.text),
+        note: _nullableValue(noteController.text),
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('단어를 저장했어요.')));
+
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('저장하지 못했어요: $error')));
+    } finally {
+      if (mounted) {
+        setState(() => isSaving = false);
+      }
+    }
+  }
+
+  String? _nullableValue(String value) {
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
 
   @override
   Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('새 단어 저장')),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            const Text(
+              '어떤 단어를 발견했나요?',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+            ),
+
+            const SizedBox(height: 24),
+
+            _fieldLabel('단어'),
+            TextFormField(
+              controller: termController,
+              decoration: const InputDecoration(
+                hintText: '단어를 입력하세요',
+                border: OutlineInputBorder(),
+              ),
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return '단어를 입력해 주세요.';
+                }
+                return null;
+              },
+            ),
+
+            const SizedBox(height: 20),
+
+            _fieldLabel('언어'),
+            DropdownButtonFormField<String>(
+              initialValue: language,
+              decoration: const InputDecoration(border: OutlineInputBorder()),
+              items: const [
+                DropdownMenuItem(value: 'ko', child: Text('한국어')),
+                DropdownMenuItem(value: 'en', child: Text('영어')),
+                DropdownMenuItem(value: 'ja', child: Text('일본어')),
+                DropdownMenuItem(value: 'fr', child: Text('프랑스어')),
+                DropdownMenuItem(value: 'de', child: Text('독일어')),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => language = value);
+                }
+              },
+            ),
+
+            const SizedBox(height: 32),
+
+            const Divider(),
+
+            const SizedBox(height: 16),
+
+            const Text(
+              '나의 발견 기록',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+
+            const SizedBox(height: 8),
+
+            const Text(
+              '어디서 이 단어를 만났는지 기록해 보세요. '
+              '모든 항목은 선택사항이에요.',
+              style: TextStyle(color: Colors.grey, height: 1.5),
+            ),
+
+            const SizedBox(height: 20),
+
+            _fieldLabel('발견 매체'),
+            TextFormField(
+              controller: mediumController,
+              decoration: const InputDecoration(
+                hintText: '예: 책, 영화, 유튜브, 일상 대화',
+                border: OutlineInputBorder(),
+              ),
+            ),
+
+            const SizedBox(height: 20),
+
+            _fieldLabel('출처'),
+            TextFormField(
+              controller: sourceController,
+              decoration: const InputDecoration(
+                hintText: '예: 책 제목, 영화 제목, 채널명',
+                border: OutlineInputBorder(),
+              ),
+            ),
+
+            const SizedBox(height: 20),
+
+            _fieldLabel('발견한 문장'),
+            TextFormField(
+              controller: sentenceController,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                hintText: '단어를 발견한 문장을 기록해 보세요.',
+                border: OutlineInputBorder(),
+              ),
+            ),
+
+            const SizedBox(height: 20),
+
+            _fieldLabel('나만의 메모'),
+            TextFormField(
+              controller: noteController,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                hintText: '이 단어에 대한 나의 생각이나 느낌',
+                border: OutlineInputBorder(),
+              ),
+            ),
+
+            const SizedBox(height: 32),
+
+            SizedBox(
+              height: 52,
+              child: FilledButton(
+                onPressed: isSaving ? null : _save,
+                child: isSaving
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('저장'),
+              ),
+            ),
+
+            const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _fieldLabel(String label) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────
+// 단어 카드
+// ─────────────────────────────────────────────
+
+class _WordCard extends StatelessWidget {
+  final _WordView item;
+
+  const _WordCard({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final word = item.word;
+
+    final date =
+        '${word.createdAt.year}.'
+        '${word.createdAt.month.toString().padLeft(2, '0')}.'
+        '${word.createdAt.day.toString().padLeft(2, '0')}';
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(17, 17, 17, 14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: paper,
-        border: Border.all(color: line),
-        borderRadius: BorderRadius.circular(5),
+        color: Colors.white,
+        border: Border.all(color: Colors.grey.shade300),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Text(
-                  word.word,
+                  word.term,
                   style: const TextStyle(
-                    color: brown,
-                    fontSize: 27,
-                    fontWeight: FontWeight.bold,
-                    fontStyle: FontStyle.italic,
-                    letterSpacing: -0.8,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  border: Border.all(color: line),
-                  borderRadius: BorderRadius.circular(3),
-                ),
-                child: Text(
-                  word.language,
-                  style: const TextStyle(
-                    color: olive,
-                    fontSize: 8,
-                    letterSpacing: 1,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 9),
-          Text(
-            word.meaning,
-            style: const TextStyle(
-              color: mutedBrown,
-              fontFamily: 'Arial',
-              fontSize: 12,
-              height: 1.5,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              const Icon(Icons.bookmark_border, color: olive, size: 12),
-              const SizedBox(width: 5),
               Text(
-                word.date,
-                style: const TextStyle(
-                  color: mutedBrown,
-                  fontSize: 8,
-                  letterSpacing: 1,
-                ),
-              ),
-              const Spacer(),
-              const Text(
-                '01  /  WORD',
-                style: TextStyle(color: olive, fontSize: 8, letterSpacing: 1),
+                _languageName(word.language),
+                style: const TextStyle(fontSize: 11, color: Colors.grey),
               ),
             ],
           ),
+
+          const SizedBox(height: 8),
+
+          Text(item.meaning, style: const TextStyle(fontSize: 14)),
+
+          const SizedBox(height: 12),
+
+          Text(date, style: const TextStyle(fontSize: 11, color: Colors.grey)),
         ],
       ),
     );
   }
-}
 
-// Small pixel-style flower decoration.
-class PixelFlower extends StatelessWidget {
-  final Color color;
-  final double size;
-
-  const PixelFlower({super.key, required this.color, this.size = 32});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CustomPaint(painter: PixelFlowerPainter(color)),
-    );
-  }
-}
-
-class PixelFlowerPainter extends CustomPainter {
-  final Color color;
-
-  PixelFlowerPainter(this.color);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-
-    final unit = size.width / 9;
-
-    const pixels = [
-      [0, 3],
-      [1, 2],
-      [2, 3],
-      [3, 0],
-      [3, 1],
-      [3, 2],
-      [4, 3],
-      [5, 2],
-      [6, 3],
-      [3, 4],
-      [2, 5],
-      [3, 6],
-      [4, 5],
-      [5, 6],
-      [3, 7],
-      [4, 4],
-    ];
-
-    for (final pixel in pixels) {
-      canvas.drawRect(
-        Rect.fromLTWH(pixel[0] * unit, pixel[1] * unit, unit, unit),
-        paint,
-      );
+  String _languageName(String code) {
+    switch (code) {
+      case 'ko':
+        return '한국어';
+      case 'en':
+        return '영어';
+      case 'ja':
+        return '일본어';
+      case 'fr':
+        return '프랑스어';
+      case 'de':
+        return '독일어';
+      default:
+        return code;
     }
-  }
-
-  @override
-  bool shouldRepaint(covariant PixelFlowerPainter oldDelegate) {
-    return oldDelegate.color != color;
   }
 }
