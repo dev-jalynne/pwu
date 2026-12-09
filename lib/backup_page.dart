@@ -14,7 +14,10 @@ class _BackupPageState extends State<BackupPage> {
 
   bool isLoading = true;
   bool isBackingUp = false;
+  bool isRestoring = false;
   String? errorMessage;
+
+  bool get isWorking => isBackingUp || isRestoring;
 
   @override
   void initState() {
@@ -81,10 +84,44 @@ class _BackupPageState extends State<BackupPage> {
     return shouldOverwrite ?? false;
   }
 
-  Future<void> _backupNow() async {
-    if (isLoading || isBackingUp) return;
+  Future<bool> _confirmRestore() async {
+    final shouldRestore = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('클라우드 백업을 복원할까요?'),
+          content: const Text(
+            '클라우드에 저장된 데이터를 현재 기기로 가져와요.\n\n'
+            '기존 기기의 데이터는 삭제되지 않아요. '
+            '이미 저장된 항목은 중복으로 추가하지 않고, '
+            '새로운 데이터만 병합해요.\n\n'
+            '복원을 진행할까요?',
+            style: TextStyle(height: 1.6),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('복원하기'),
+            ),
+          ],
+        );
+      },
+    );
 
-    // 기존 백업이 있다면 덮어쓰기 여부를 먼저 확인한다.
+    return shouldRestore ?? false;
+  }
+
+  Future<void> _backupNow() async {
+    if (isLoading || isWorking) return;
+
     if (backupInfo != null) {
       final confirmed = await _confirmOverwrite();
 
@@ -116,6 +153,63 @@ class _BackupPageState extends State<BackupPage> {
       if (mounted) {
         setState(() {
           isBackingUp = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _restoreNow() async {
+    if (isLoading || isWorking || backupInfo == null) return;
+
+    final confirmed = await _confirmRestore();
+
+    if (!mounted || !confirmed) return;
+
+    setState(() {
+      isRestoring = true;
+    });
+
+    try {
+      final result = await BackupService.instance.restoreNow();
+
+      if (!mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          return AlertDialog(
+            title: const Text('복원이 완료됐어요.'),
+            content: Text(
+              '클라우드 백업 데이터를 현재 기기에 병합했어요.\n\n'
+              '추가된 항목\n'
+              '단어: ${result.addedWords}개\n'
+              '사전 정보: ${result.addedDictionaryEntries}개\n'
+              '뜻풀이: ${result.addedDefinitions}개\n'
+              '유의어: ${result.addedSynonyms}개\n'
+              '발견 기록: ${result.addedDiscoveries}개\n\n'
+              '기존 로컬 데이터는 유지됐어요.',
+              style: const TextStyle(height: 1.6),
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                },
+                child: const Text('확인'),
+              ),
+            ],
+          );
+        },
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('복원하지 못했어요: $error')));
+    } finally {
+      if (mounted) {
+        setState(() {
+          isRestoring = false;
         });
       }
     }
@@ -229,7 +323,7 @@ class _BackupPageState extends State<BackupPage> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton.icon(
-                      onPressed: isLoading || isBackingUp
+                      onPressed: isLoading || isWorking
                           ? null
                           : _loadBackupInfo,
                       icon: const Icon(Icons.refresh, size: 18),
@@ -245,7 +339,7 @@ class _BackupPageState extends State<BackupPage> {
             SizedBox(
               height: 54,
               child: FilledButton.icon(
-                onPressed: isLoading || isBackingUp ? null : _backupNow,
+                onPressed: isLoading || isWorking ? null : _backupNow,
                 icon: isBackingUp
                     ? const SizedBox(
                         width: 20,
@@ -257,12 +351,32 @@ class _BackupPageState extends State<BackupPage> {
               ),
             ),
 
+            if (backupInfo != null) ...[
+              const SizedBox(height: 12),
+
+              SizedBox(
+                height: 54,
+                child: OutlinedButton.icon(
+                  onPressed: isLoading || isWorking ? null : _restoreNow,
+                  icon: isRestoring
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.cloud_download_outlined),
+                  label: Text(isRestoring ? '복원하는 중...' : '클라우드 백업 복원하기'),
+                ),
+              ),
+            ],
+
             const SizedBox(height: 20),
 
             const Text(
               '백업은 현재 기기에 저장된 데이터를 클라우드에 '
               '복사하는 작업이에요. 기존 로컬 데이터는 삭제되지 않아요. '
-              '새 백업을 진행하면 기존 클라우드 백업은 교체돼요.',
+              '새 백업을 진행하면 기존 클라우드 백업은 교체돼요. '
+              '복원은 클라우드 데이터를 현재 기기에 병합하는 작업이에요.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.grey, fontSize: 12, height: 1.6),
             ),
