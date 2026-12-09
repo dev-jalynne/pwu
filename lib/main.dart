@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'data/app_database.dart';
+import 'auth_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,7 +40,29 @@ class PwuApp extends StatelessWidget {
           elevation: 0,
         ),
       ),
-      home: const HomePage(),
+      home: const AuthGate(),
+    );
+  }
+}
+
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final client = Supabase.instance.client;
+
+    return StreamBuilder<AuthState>(
+      stream: client.auth.onAuthStateChange,
+      builder: (context, snapshot) {
+        final session = client.auth.currentSession;
+
+        if (session == null) {
+          return const AuthPage();
+        }
+
+        return const HomePage();
+      },
     );
   }
 }
@@ -168,11 +191,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildHeader() {
-    return const Padding(
-      padding: EdgeInsets.only(bottom: 24),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24),
       child: Row(
         children: [
-          Text(
+          const Text(
             'pwu',
             style: TextStyle(
               fontSize: 22,
@@ -180,10 +203,26 @@ class _HomePageState extends State<HomePage> {
               color: Colors.black,
             ),
           ),
-          Spacer(),
-          Text(
+          const Spacer(),
+          const Text(
             'PICK WORDS UP',
             style: TextStyle(fontSize: 11, color: Colors.grey),
+          ),
+          const SizedBox(width: 12),
+          IconButton(
+            tooltip: '로그아웃',
+            onPressed: () async {
+              try {
+                await Supabase.instance.client.auth.signOut();
+              } catch (error) {
+                if (!mounted) return;
+
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text('로그아웃하지 못했어요: $error')));
+              }
+            },
+            icon: const Icon(Icons.logout, size: 20),
           ),
         ],
       ),
