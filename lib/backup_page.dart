@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'backup_service.dart';
+import 'data/app_database.dart';
 
 class BackupPage extends StatefulWidget {
   const BackupPage({super.key});
@@ -15,9 +16,12 @@ class _BackupPageState extends State<BackupPage> {
   bool isLoading = true;
   bool isBackingUp = false;
   bool isRestoring = false;
+  bool isResetting = false;
+  bool isLocalDataReset = false;
+
   String? errorMessage;
 
-  bool get isWorking => isBackingUp || isRestoring;
+  bool get isWorking => isBackingUp || isRestoring || isResetting;
 
   @override
   void initState() {
@@ -119,8 +123,99 @@ class _BackupPageState extends State<BackupPage> {
     return shouldRestore ?? false;
   }
 
-  Future<void> _backupNow() async {
+  Future<bool> _confirmLocalReset() async {
+    final shouldReset = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('기기 데이터를 초기화할까요?'),
+          content: const Text(
+            '이 작업은 현재 기기에 저장된 SQLite 데이터를 '
+            '모두 삭제해요.\n\n'
+            '단어, 사전 정보, 뜻풀이, 유의어, 발견 기록이 '
+            '이 기기에서 삭제돼요.\n\n'
+            '클라우드에 저장된 백업은 삭제되지 않아요. '
+            '초기화 후 기존 계정으로 로그인하면 '
+            '클라우드 백업을 다시 복원할 수 있어요.\n\n'
+            '삭제한 로컬 데이터는 되돌릴 수 없어요. '
+            '클라우드 백업이 존재하는지 먼저 확인해 주세요.',
+            style: TextStyle(height: 1.6),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('초기화 진행'),
+            ),
+          ],
+        );
+      },
+    );
+
+    return shouldReset ?? false;
+  }
+
+  Future<void> _resetLocalData() async {
     if (isLoading || isWorking) return;
+
+    if (backupInfo == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('클라우드 백업이 있는지 먼저 확인해 주세요.')));
+      return;
+    }
+
+    final confirmed = await _confirmLocalReset();
+
+    if (!mounted || !confirmed) return;
+
+    setState(() {
+      isResetting = true;
+      errorMessage = null;
+    });
+
+    try {
+      await AppDatabase.instance.resetLocalDatabase();
+
+      if (!mounted) return;
+
+      setState(() {
+        isLocalDataReset = true;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('이 기기의 데이터가 초기화됐어요. 클라우드 백업은 유지돼요.'),
+          duration: Duration(seconds: 4),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('로컬 데이터를 초기화하지 못했어요: $error')));
+    } finally {
+      if (mounted) {
+        setState(() {
+          isResetting = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _backupNow() async {
+    if (isLoading || isWorking || isLocalDataReset) return;
 
     if (backupInfo != null) {
       final confirmed = await _confirmOverwrite();
@@ -339,7 +434,9 @@ class _BackupPageState extends State<BackupPage> {
             SizedBox(
               height: 54,
               child: FilledButton.icon(
-                onPressed: isLoading || isWorking ? null : _backupNow,
+                onPressed: isLoading || isWorking || isLocalDataReset
+                    ? null
+                    : _backupNow,
                 icon: isBackingUp
                     ? const SizedBox(
                         width: 20,
@@ -372,11 +469,58 @@ class _BackupPageState extends State<BackupPage> {
 
             const SizedBox(height: 20),
 
+            const Divider(),
+
+            const SizedBox(height: 12),
+
+            const Text(
+              '테스트 도구',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+            ),
+
+            const SizedBox(height: 8),
+
+            SizedBox(
+              height: 50,
+              child: OutlinedButton.icon(
+                onPressed: isLoading || isWorking || isLocalDataReset
+                    ? null
+                    : _resetLocalData,
+                style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                icon: isResetting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.delete_outline),
+                label: Text(
+                  isResetting
+                      ? '초기화하는 중...'
+                      : isLocalDataReset
+                      ? '로컬 데이터 초기화 완료'
+                      : '테스트용 로컬 데이터 초기화',
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            const Text(
+              '현재 기기의 SQLite 데이터만 삭제해요. '
+              '클라우드 백업은 유지돼요. '
+              '초기화 후에는 백업하기를 누르지 말고 '
+              '기존 백업을 복원해 주세요.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.grey, fontSize: 12, height: 1.6),
+            ),
+
+            const SizedBox(height: 20),
+
             const Text(
               '백업은 현재 기기에 저장된 데이터를 클라우드에 '
-              '복사하는 작업이에요. 기존 로컬 데이터는 삭제되지 않아요. '
-              '새 백업을 진행하면 기존 클라우드 백업은 교체돼요. '
-              '복원은 클라우드 데이터를 현재 기기에 병합하는 작업이에요.',
+              '복사하는 작업이에요. 복원은 클라우드 데이터를 '
+              '현재 기기에 병합하는 작업이에요.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.grey, fontSize: 12, height: 1.6),
             ),

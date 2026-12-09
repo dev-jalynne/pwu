@@ -560,4 +560,22 @@ class AppDatabase {
 
     await db.delete('words', where: 'id = ?', whereArgs: [wordId]);
   }
+
+  // ───────────────────────────────────────────
+  // 테스트용 로컬 데이터베이스 초기화
+  // ───────────────────────────────────────────
+
+  /// 현재 기기의 SQLite 데이터만 초기화한다.
+  /// Supabase 계정과 클라우드 백업에는 영향을 주지 않는다.
+  Future<void> resetLocalDatabase() async {
+    final databasePath = await getDatabasesPath();
+    final path = join(databasePath, 'pwu.db');
+
+    if (_database != null) {
+      await _database!.close();
+      _database = null;
+    }
+
+    await deleteDatabase(path);
+  }
 }

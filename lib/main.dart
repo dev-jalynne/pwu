@@ -212,11 +212,16 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(width: 8),
           IconButton(
             tooltip: '클라우드 백업',
-            onPressed: () {
-              Navigator.push(
+            onPressed: () async {
+              await Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const BackupPage()),
               );
+
+              if (!mounted) return;
+
+              // 백업 화면에서 돌아오면 SQLite 데이터를 다시 불러오기
+              _refreshWords();
             },
             icon: const Icon(Icons.cloud_outlined, size: 21),
           ),
