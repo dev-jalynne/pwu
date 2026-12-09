@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'data/app_database.dart';
 import 'auth_page.dart';
+import 'backup_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -208,7 +209,17 @@ class _HomePageState extends State<HomePage> {
             'PICK WORDS UP',
             style: TextStyle(fontSize: 11, color: Colors.grey),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
+          IconButton(
+            tooltip: '클라우드 백업',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const BackupPage()),
+              );
+            },
+            icon: const Icon(Icons.cloud_outlined, size: 21),
+          ),
           IconButton(
             tooltip: '로그아웃',
             onPressed: () async {
@@ -216,7 +227,6 @@ class _HomePageState extends State<HomePage> {
                 await Supabase.instance.client.auth.signOut();
               } catch (error) {
                 if (!mounted) return;
-
                 ScaffoldMessenger.of(
                   context,
                 ).showSnackBar(SnackBar(content: Text('로그아웃하지 못했어요: $error')));
