@@ -1,9 +1,20 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'data/app_database.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  try {
+    await Supabase.initialize(
+      url: 'https://ifdzrkuyebnrgbswmnqj.supabase.co',
+      publishableKey: 'sb_publishable_lc3HbH2IMpxksXVAXUJDPw_-CDiaaXu',
+    );
+  } catch (error) {
+    debugPrint('Supabase 초기화 실패: $error');
+  }
+
   runApp(const PwuApp());
 }
 
